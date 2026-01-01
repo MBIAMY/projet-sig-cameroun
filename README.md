@@ -41,21 +41,23 @@ Avant de commencer, assurez-vous d'avoir installé :
 
 ## ⚙️ Installation et Configuration
 
-### 1. Cloner ou télécharger le projet
+### 1. Préparation
 Placez-vous dans le dossier du projet :
 ```bash
 cd projet-sig-cameroun
+```
 
-2. Installer les dépendances
-code
-Bash
+### 2. Installer les dépendances
+```bash
 npm install
-3. Configuration de la Base de Données
-Ouvrez pgAdmin (ou votre terminal SQL).
-Créez une nouvelle base de données nommée db_cameroun.
-Ouvrez le Query Tool de cette base et exécutez le script suivant pour activer PostGIS et créer les tables :
+```
 
---------------------------------------------------------------------------------------------------------------------------------
+### 3. Configuration de la Base de Données
+1. Ouvrez **pgAdmin** (ou votre terminal SQL).
+2. Créez une nouvelle base de données nommée `db_cameroun`.
+3. Ouvrez le **Query Tool** de cette base et exécutez le script suivant pour activer PostGIS et créer les tables :
+
+```sql
 -- Activer l'extension spatiale
 CREATE EXTENSION IF NOT EXISTS postgis;
 
@@ -76,34 +78,40 @@ CREATE TABLE departements_production (
     geom GEOMETRY(MultiPolygon, 4326)
 );
 CREATE INDEX idx_dept_geom ON departements_production USING GIST (geom);
+```
 
---------------------------------------------------------------------------------------------------------------------------------
+### 4. Configuration du Serveur
+Ouvrez les fichiers `server.js`, `import_data.js` et `import_departements.js`.
+Modifiez la ligne suivante avec **votre mot de passe** PostgreSQL :
 
-
-4. Configuration du Serveur
-Ouvrez les fichiers server.js, import_data.js et import_departements.js.
-Modifiez la ligne suivante avec votre mot de passe PostgreSQL :
-
+```javascript
 password: 'votre_mot_de_passe',
+```
 
+---
 
-📥 Importation des Données
-Assurez-vous que les fichiers cameroun_regions.json et cameroun_departements.json sont bien présents à la racine du projet.
+## 📥 Importation des Données
+
+Assurez-vous que les fichiers `cameroun_regions.json` et `cameroun_departements.json` sont bien présents à la racine du projet.
 Lancez les scripts d'importation :
-code
-Bash
+
+```bash
 # 1. Importer les Régions
 node import_data.js
 
 # 2. Importer les Départements
 node import_departements.js
+```
+*(Vous devriez voir un message de succès dans la console).*
 
-(Vous devriez voir un message de succès dans la console).
+---
 
-▶️ Lancement de l'application
-Démarrez le serveur Node.js :
-code
-Bash
+## ▶️ Lancement de l'application
+
+1. Démarrez le serveur Node.js :
+```bash
 node server.js
-Ouvrez votre navigateur web et accédez à :
-👉 http://localhost:3000
+```
+
+2. Ouvrez votre navigateur web et accédez à :
+👉 **http://localhost:3000**
