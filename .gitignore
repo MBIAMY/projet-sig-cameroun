@@ -1,0 +1,9 @@
+# Dépendances Node.js (trop lourd)
+node_modules/
+
+# Fichiers systèmes
+.DS_Store
+Thumbs.db
+
+# Logs d'erreurs
+npm-debug.log

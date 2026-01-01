@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Projet 5GI - Complet</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        body { margin: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        #maCarte { height: 100vh; width: 100%; }
+
+        /* PANNEAU DE CONTRÔLE A GAUCHE */
+        #sidebar {
+            position: absolute; top: 10px; left: 50px; z-index: 1000;
+            background: white; padding: 15px; border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.3); width: 250px;
+        }
+        select, button { width: 100%; padding: 8px; margin-bottom: 10px; border-radius: 4px; border: 1px solid #ccc;}
+        h3 { margin-top: 0; color: #2c3e50; font-size: 16px; border-bottom: 2px solid #eee; padding-bottom: 5px;}
+        label { font-size: 12px; font-weight: bold; color: #555; }
+
+        /* LÉGENDE A DROITE EN BAS */
+        #legende {
+            position: absolute; bottom: 30px; right: 10px; z-index: 1000;
+            background: rgba(255, 255, 255, 0.9); padding: 10px; border-radius: 5px;
+            box-shadow: 0 0 5px rgba(0,0,0,0.2); font-size: 12px; line-height: 18px;
+        }
+        .legende-item i { width: 15px; height: 15px; float: left; margin-right: 8px; opacity: 0.7; }
+    </style>
+</head>
+<body>
+
+    <!-- FILTRES (Région / Département / Thème) -->
+    <div id="sidebar">
+        <h3>🔍 Filtres & Navigation</h3>
+        
+        <label>1. Choisir le Thème :</label>
+        <select id="select-theme" onchange="majCarte()">
+            <option value="tous">Vue Administrative (Défaut)</option>
+            <option value="cacao">🍫 Agriculture : Cacao</option>
+            <option value="coton">☁️ Agriculture : Coton</option>
+            <option value="bovins">🐄 Élevage : Bovins</option>
+        </select>
+
+        <label>2. Filtrer par Région :</label>
+        <select id="select-region" onchange="filtrerRegion()">
+            <option value="all">-- Toutes les régions --</option>
+            <!-- Sera rempli par Javascript -->
+        </select>
+
+        <label>3. Filtrer par Département :</label>
+        <select id="select-dept" onchange="filtrerDept()" disabled>
+            <option value="all">-- Tous les départements --</option>
+        </select>
+        
+        <button onclick="resetVue()" style="background:#e74c3c; color:white; border:none; cursor:pointer;">Réinitialiser la vue</button>
+    </div>
+
+    <!-- LÉGENDE DYNAMIQUE -->
+    <div id="legende">
+        <strong>Légende</strong><br>
+        <div id="contenu-legende">Chargement...</div>
+    </div>
+
+    <div id="maCarte"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        // --- A. INITIALISATION ---
+        const map = L.map('maCarte').setView([7.3697, 12.3547], 6);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+
+        let layerRegions, layerDepts;
+        let dataRegions, dataDepts;
+
+        // --- B. CHARGEMENT DES DONNÉES ---
+        Promise.all([
+            fetch('http://localhost:3000/api/regions').then(r => r.json()),
+            fetch('http://localhost:3000/api/departements').then(r => r.json())
+        ]).then(([regions, depts]) => {
+            dataRegions = regions;
+            dataDepts = depts;
+
+            // Remplir le menu déroulant des Régions
+            remplirMenuRegions();
+
+            // Afficher la carte par défaut (Régions)
+            afficherRegions();
+            updateLegende('tous');
+        });
+
+        // --- C. GESTION DE L'AFFICHAGE ---
+        function getStyle(feature, theme) {
+            let props = feature.properties;
+            let prod = props.production || {};
+            
+            // --- COULEUR DE FOND ---
+            let fillColor = '#ccc';
+            let fillOpacity = 0.2;
+
+            if (theme === 'tous') {
+                fillColor = props.type_admin === 'departement' ? '#95a5a6' : '#2ecc71';
+                fillOpacity = 0.4;
+            } else if (theme === 'cacao') {
+                if (prod.cacao > 0) { fillColor = '#795548'; fillOpacity = 0.8; }
+            } else if (theme === 'coton') {
+                if (prod.coton > 0) { fillColor = '#3498db'; fillOpacity = 0.8; }
+            } else if (theme === 'bovins') {
+                if (prod.bovins > 0) { fillColor = '#e67e22'; fillOpacity = 0.8; }
+            }
+
+            // --- BORDURE PAR DÉFAUT (Blanche et fine) ---
+            return { 
+                fillColor: fillColor, 
+                weight: 1,       // Fin
+                color: 'white',  // Blanc partout pour commencer
+                fillOpacity: fillOpacity 
+            };
+        }
+
+        function onEachFeature(feature, layer) {
+            let p = feature.properties;
+            let popup = `<b>${p.nom}</b> (${p.type_admin || 'Zone'})<br>`;
+            if(p.production) {
+                for(let [k,v] of Object.entries(p.production)) 
+                    if(v > 0) popup += `${k}: ${v}<br>`;
+            }
+            layer.bindPopup(popup);
+        }
+
+        function majCarte() {
+            const theme = document.getElementById('select-theme').value;
+            const regionSelect = document.getElementById('select-region').value;
+            
+            // Si une région est sélectionnée, on affiche les départements, sinon les régions
+            if (regionSelect !== 'all') {
+                afficherDepts(theme);
+            } else {
+                afficherRegions(theme);
+            }
+            updateLegende(theme);
+        }
+
+        function afficherRegions(theme = 'tous') {
+            if (layerDepts) map.removeLayer(layerDepts);
+            if (layerRegions) map.removeLayer(layerRegions);
+
+            layerRegions = L.geoJSON(dataRegions, {
+                style: (f) => getStyle(f, theme),
+                onEachFeature: onEachFeature
+            }).addTo(map);
+        }
+
+        function afficherDepts(theme = 'tous') {
+            if (layerRegions) map.removeLayer(layerRegions);
+            if (layerDepts) map.removeLayer(layerDepts);
+
+            const regionVisee = document.getElementById('select-region').value;
+            
+            // On filtre : on ne montre que les départements de la région choisie
+            const deptsFiltres = {
+                type: "FeatureCollection",
+                features: dataDepts.features.filter(f => 
+                    regionVisee === 'all' || f.properties.region_parente === regionVisee
+                )
+            };
+
+            layerDepts = L.geoJSON(deptsFiltres, {
+                style: (f) => getStyle(f, theme),
+                onEachFeature: onEachFeature
+            }).addTo(map);
+        }
+
+        // --- D. LOGIQUE DES FILTRES (Région -> Département) ---
+        function remplirMenuRegions() {
+            const sel = document.getElementById('select-region');
+            // On trie les noms
+            const noms = dataRegions.features.map(f => f.properties.nom).sort();
+            noms.forEach(nom => {
+                let opt = document.createElement('option');
+                opt.value = nom;
+                opt.innerText = nom;
+                sel.appendChild(opt);
+            });
+        }
+
+        function filtrerRegion() {
+            const nomRegion = document.getElementById('select-region').value;
+            const selDept = document.getElementById('select-dept');
+            const theme = document.getElementById('select-theme').value;
+
+            // 1. Activer/Désactiver le select departement
+            selDept.innerHTML = '<option value="all">-- Tous les départements --</option>';
+            if (nomRegion === 'all') {
+                selDept.disabled = true;
+                afficherRegions(theme);
+                map.setView([7.3697, 12.3547], 6); // Zoom global
+            } else {
+                selDept.disabled = false;
+                
+                // 2. Remplir les départements de cette région
+                const deptsDeLaRegion = dataDepts.features
+                    .filter(f => f.properties.region_parente === nomRegion)
+                    .map(f => f.properties.nom).sort();
+                
+                deptsDeLaRegion.forEach(d => {
+                    let opt = document.createElement('option');
+                    opt.value = d;
+                    opt.innerText = d;
+                    selDept.appendChild(opt);
+                });
+
+                // 3. Afficher les départements sur la carte et Zoomer dessus
+                afficherDepts(theme);
+                
+                // Trouver la région pour zoomer dessus
+                const regionFeature = dataRegions.features.find(f => f.properties.nom === nomRegion);
+                if(regionFeature) {
+                    const bounds = L.geoJSON(regionFeature).getBounds();
+                    map.fitBounds(bounds);
+                }
+            }
+        }
+
+        function filtrerDept() {
+            const nomDept = document.getElementById('select-dept').value;
+            
+            // Si on a choisi "Tous les départements", on remet le style normal partout
+            if (nomDept === 'all') {
+                layerDepts.resetStyle();
+                return;
+            }
+
+            // On parcourt tous les départements affichés sur la carte
+            layerDepts.eachLayer(function(layer) {
+                const props = layer.feature.properties;
+
+                if (props.nom === nomDept) {
+                    // C'EST LE DÉPARTEMENT CHOISI !
+                    // 1. On met une Grosse Bordure Bleue
+                    layer.setStyle({
+                        color: '#0044ff', // Bleu
+                        weight: 3,        // Epais
+                        opacity: 1
+                    });
+                    
+                    // 2. On le met au premier plan pour qu'il soit bien visible
+                    layer.bringToFront();
+                    
+                    // 3. On zoome dessus
+                    map.fitBounds(layer.getBounds());
+                    
+                    // 4. On ouvre son info-bulle
+                    layer.openPopup();
+                } else {
+                    // CE N'EST PAS CELUI LA : On remet le style discret
+                    // (On utilise resetStyle pour revenir à la fonction getStyle de base)
+                    layerDepts.resetStyle(layer);
+                }
+            });
+        }
+
+        function resetVue() {
+            document.getElementById('select-region').value = 'all';
+            document.getElementById('select-theme').value = 'tous';
+            filtrerRegion(); // Remet tout à zéro
+        }
+
+        // --- E. LÉGENDE DYNAMIQUE ---
+        function updateLegende(theme) {
+            const div = document.getElementById('contenu-legende');
+            let html = '';
+            
+            if (theme === 'tous') {
+                html += '<div class="legende-item"><i style="background:#2ecc71"></i> Régions</div>';
+                html += '<div class="legende-item"><i style="background:#95a5a6"></i> Départements</div>';
+            } else if (theme === 'cacao') {
+                html += '<div class="legende-item"><i style="background:#795548"></i> Zone de production Cacao</div>';
+                html += '<div class="legende-item"><i style="background:#ccc; opacity:0.2"></i> Pas de production</div>';
+            } else if (theme === 'coton') {
+                html += '<div class="legende-item"><i style="background:#3498db"></i> Zone de production Coton</div>';
+            } else if (theme === 'bovins') {
+                html += '<div class="legende-item"><i style="background:#e67e22"></i> Élevage intensif</div>';
+            }
+            div.innerHTML = html;
+        }
+
+    </script>
+</body>
+</html>
